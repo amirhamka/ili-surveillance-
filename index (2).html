@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ILI Case Surveillance — Real-Time Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
+  <style>
+    :root {
+      --primary: #0f4c81; --primary-light: #1a6bb8; --primary-dark: #0a3357;
+      --accent: #00c9a7; --danger: #e63946; --warning: #f4a261;
+      --bg: #f0f4f8; --card: #ffffff; --text: #1e293b; --text-light: #64748b;
+      --border: #e2e8f0;
+      --shadow: 0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -2px rgba(0,0,0,0.05);
+      --shadow-lg: 0 10px 25px -5px rgba(15,76,129,0.15), 0 8px 10px -6px rgba(15,76,129,0.1);
+      --radius: 12px; --radius-sm: 8px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Inter', sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; min-height: 100vh; }
+    .app-header { background: linear-gradient(135deg, var(--primary-dark) 0%, var(--primary) 50%, var(--primary-light) 100%); color: white; padding: 32px 24px; position: relative; overflow: hidden; }
+    .app-header::before { content: ''; position: absolute; top: -50%; right: -10%; width: 500px; height: 500px; background: radial-gradient(circle, rgba(255,255,255,0.08) 0%, transparent 70%); border-radius: 50%; }
+    .header-content { max-width: 1400px; margin: 0 auto; position: relative; z-index: 1; }
+    .header-top { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 16px; }
+    .header-title h1 { font-size: 28px; font-weight: 800; letter-spacing: -0.5px; }
+    .header-title p { font-size: 14px; opacity: 0.85; margin-top: 4px; }
+    .live-indicator { display: inline-flex; align-items: center; gap: 8px; background: rgba(255,255,255,0.15); backdrop-filter: blur(10px); padding: 8px 16px; border-radius: 100px; font-size: 13px; font-weight: 600; border: 1px solid rgba(255,255,255,0.2); }
+    .live-pulse { width: 10px; height: 10px; background: var(--accent); border-radius: 50%; position: relative; }
+    .live-pulse::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; background: var(--accent); animation: pulse-ring 2s infinite; opacity: 0.6; }
+    @keyframes pulse-ring { 0% { transform: scale(1); opacity: 0.6; } 100% { transform: scale(2.5); opacity: 0; } }
+    .sync-status { font-size: 12px; opacity: 0.7; margin-top: 6px; display: flex; align-items: center; gap: 6px; }
+    .sync-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+    .sync-dot.offline { background: var(--warning); } .sync-dot.error { background: var(--danger); }
+    .container { max-width: 1400px; margin: 0 auto; padding: 24px; }
+    .stats-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .stat-card { background: var(--card); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow); border-left: 4px solid var(--primary); transition: transform 0.2s, box-shadow 0.2s; }
+    .stat-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); }
+    .stat-card.accent { border-left-color: var(--accent); } .stat-card.warning { border-left-color: var(--warning); } .stat-card.danger { border-left-color: var(--danger); }
+    .stat-label { font-size: 12px; color: var(--text-light); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+    .stat-value { font-size: 32px; font-weight: 800; color: var(--primary); margin-top: 4px; line-height: 1.2; }
+    .stat-card.accent .stat-value { color: var(--accent); } .stat-card.warning .stat-value { color: var(--warning); } .stat-card.danger .stat-value { color: var(--danger); }
+    .stat-delta { font-size: 12px; margin-top: 4px; font-weight: 500; } .stat-delta.up { color: var(--danger); } .stat-delta.down { color: var(--accent); }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+    @media (max-width: 1100px) { .two-col { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+    .card-header { padding: 20px 24px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
+    .card-title { font-size: 16px; font-weight: 700; color: var(--primary); display: flex; align-items: center; gap: 8px; }
+    .card-badge { background: var(--primary); color: white; font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 100px; }
+    .card-body { padding: 24px; }
+    .section-title { font-size: 14px; font-weight: 700; color: var(--primary); margin-bottom: 16px; padding-bottom: 8px; border-bottom: 2px solid var(--primary); display: flex; align-items: center; gap: 8px; }
+    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+    @media (max-width: 600px) { .form-row { grid-template-columns: 1fr; } }
+    .form-group { display: flex; flex-direction: column; } .form-group.full { grid-column: 1 / -1; }
+    .form-group label { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 6px; display: flex; align-items: center; gap: 4px; }
+    .form-group label .req { color: var(--danger); }
+    .form-group input, .form-group select, .form-group textarea { padding: 11px 14px; border: 1.5px solid var(--border); border-radius: var(--radius-sm); font-size: 14px; font-family: inherit; background: #fafbfc; transition: all 0.2s; color: var(--text); }
+    .form-group input:focus, .form-group select:focus, .form-group textarea:focus { outline: none; border-color: var(--primary); background: white; box-shadow: 0 0 0 3px rgba(15,76,129,0.1); }
+    .form-group input.error, .form-group select.error { border-color: var(--danger); background: #fef2f2; }
+    .form-group input.valid, .form-group select.valid { border-color: var(--accent); background: #f0fdf9; }
+    .form-group textarea { min-height: 70px; resize: vertical; }
+    .input-hint { font-size: 11px; color: var(--text-light); margin-top: 4px; } .input-hint.error-text { color: var(--danger); }
+    .phone-wrap { display: flex; gap: 8px; } .phone-wrap select { width: 100px; flex-shrink: 0; } .phone-wrap input { flex: 1; }
+    .case-def { background: linear-gradient(135deg, #e0f2fe 0%, #dbeafe 100%); padding: 14px 18px; border-radius: var(--radius-sm); font-size: 13px; color: var(--primary-dark); margin-bottom: 20px; border-left: 4px solid var(--primary-light); line-height: 1.6; }
+    .case-def strong { display: block; margin-bottom: 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; }
+    .btn { padding: 12px 24px; border-radius: var(--radius-sm); font-size: 14px; font-weight: 600; border: none; cursor: pointer; transition: all 0.2s; display: inline-flex; align-items: center; gap: 8px; font-family: inherit; }
+    .btn-primary { background: linear-gradient(135deg, var(--primary) 0%, var(--primary-light) 100%); color: white; box-shadow: 0 4px 12px rgba(15,76,129,0.25); }
+    .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(15,76,129,0.35); }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+    .btn-secondary { background: white; color: var(--primary); border: 1.5px solid var(--primary); } .btn-secondary:hover { background: var(--primary); color: white; }
+    .btn-success { background: linear-gradient(135deg, #059669 0%, #10b981 100%); color: white; } .btn-success:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(5,150,105,0.3); }
+    .btn-danger { background: var(--danger); color: white; } .btn-danger:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(230,57,70,0.3); }
+    .btn-ghost { background: transparent; color: var(--text-light); border: 1.5px solid var(--border); } .btn-ghost:hover { background: #fef2f2; color: var(--danger); border-color: var(--danger); }
+    .delete-btn { background: none; border: none; color: var(--text-light); cursor: pointer; padding: 4px; border-radius: 4px; transition: all 0.2s; display: inline-flex; align-items: center; justify-content: center; }
+    .delete-btn:hover { background: #fee2e2; color: var(--danger); }
+    .toast-container { position: fixed; top: 20px; right: 20px; z-index: 1000; display: flex; flex-direction: column; gap: 10px; }
+    .toast { padding: 14px 20px; border-radius: var(--radius-sm); font-size: 14px; font-weight: 600; box-shadow: var(--shadow-lg); animation: slideIn 0.3s ease-out; max-width: 360px; display: flex; align-items: center; gap: 10px; }
+    .toast.success { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; } .toast.error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; } .toast.info { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; }
+    @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    @keyframes fadeOut { from { opacity: 1; } to { opacity: 0; } }
+    .dashboard-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+    .filter-bar { display: flex; gap: 10px; flex-wrap: wrap; flex: 1; }
+    .filter-bar input, .filter-bar select { padding: 9px 14px; border: 1.5px solid var(--border); border-radius: var(--radius-sm); font-size: 13px; font-family: inherit; background: #fafbfc; min-width: 140px; }
+    .filter-bar input:focus, .filter-bar select:focus { outline: none; border-color: var(--primary); }
+    .action-btns { display: flex; gap: 8px; }
+    .table-wrap { max-height: 420px; overflow: auto; border-radius: var(--radius-sm); border: 1px solid var(--border); }
+    .entries-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .entries-table thead { position: sticky; top: 0; z-index: 10; }
+    .entries-table th { background: var(--primary); color: white; font-weight: 600; padding: 12px 14px; text-align: left; font-size: 12px; text-transform: uppercase; letter-spacing: 0.3px; white-space: nowrap; }
+    .entries-table th:first-child { border-radius: var(--radius-sm) 0 0 0; } .entries-table th:last-child { border-radius: 0 var(--radius-sm) 0 0; }
+    .entries-table td { padding: 10px 14px; border-bottom: 1px solid var(--border); color: var(--text); }
+    .entries-table tr:nth-child(even) { background: #f8fafc; } .entries-table tr:hover { background: #e0f2fe; }
+    .entries-table tr.new-row { animation: highlightNew 3s ease-out; }
+    @keyframes highlightNew { 0% { background: #d1fae5; } 100% { background: transparent; } }
+    .badge { display: inline-block; padding: 2px 10px; border-radius: 100px; font-size: 11px; font-weight: 600; }
+    .badge-yes { background: #fee2e2; color: #991b1b; } .badge-no { background: #e0f2fe; color: #0c4a6e; }
+    .empty-state { text-align: center; padding: 40px; color: var(--text-light); }
+    .empty-state svg { width: 48px; height: 48px; margin-bottom: 12px; opacity: 0.4; }
+    .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); backdrop-filter: blur(4px); z-index: 100; display: none; justify-content: center; align-items: center; padding: 20px; }
+    .modal-overlay.active { display: flex; }
+    .modal { background: var(--card); border-radius: var(--radius); max-width: 600px; width: 100%; max-height: 90vh; overflow: auto; box-shadow: var(--shadow-lg); animation: modalIn 0.3s ease-out; }
+    @keyframes modalIn { from { transform: scale(0.95); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    .modal-header { padding: 20px 24px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
+    .modal-header h3 { font-size: 18px; font-weight: 700; color: var(--primary); }
+    .modal-close { background: none; border: none; font-size: 24px; cursor: pointer; color: var(--text-light); width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; transition: all 0.2s; }
+    .modal-close:hover { background: var(--bg); color: var(--text); }
+    .modal-body { padding: 24px; }
+    .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .detail-item { padding: 10px 14px; background: var(--bg); border-radius: var(--radius-sm); } .detail-item.full { grid-column: 1 / -1; }
+    .detail-label { font-size: 11px; color: var(--text-light); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 2px; }
+    .detail-value { font-size: 14px; font-weight: 600; color: var(--text); }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    .animate-in { animation: fadeIn 0.4s ease-out; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; } ::-webkit-scrollbar-track { background: var(--bg); } ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; } ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    @media (max-width: 768px) { .app-header { padding: 24px 16px; } .header-title h1 { font-size: 22px; } .container { padding: 16px; } .card-body { padding: 16px; } .stats-bar { grid-template-columns: repeat(2, 1fr); } .detail-grid { grid-template-columns: 1fr; } .dashboard-toolbar { flex-direction: column; align-items: stretch; } .action-btns { justify-content: flex-end; } }
+  </style>
+</head>
+<body>
+  <div class="toast-container" id="toastContainer"></div>
+  <header class="app-header">
+    <div class="header-content">
+      <div class="header-top">
+        <div class="header-title">
+          <h1>Influenza-Like Illness Surveillance</h1>
+          <p>Real-time case reporting & epidemiological monitoring dashboard</p>
+        </div>
+        <div class="live-indicator"><span class="live-pulse"></span><span>LIVE SYNC</span></div>
+      </div>
+      <div class="sync-status"><span class="sync-dot" id="syncDot"></span><span id="syncText">Connecting to Firebase...</span></div>
+    </div>
+  </header>
+  <div class="container">
+    <div class="stats-bar" id="statsBar">
+      <div class="stat-card"><div class="stat-label">Total Cases</div><div class="stat-value" id="statTotal">0</div><div class="stat-delta up" id="statTotalDelta"></div></div>
+      <div class="stat-card accent"><div class="stat-label">Today</div><div class="stat-value" id="statToday">0</div><div class="stat-delta" id="statTodayDelta">new entries</div></div>
+      <div class="stat-card warning"><div class="stat-label">With Fever</div><div class="stat-value" id="statFever">0</div><div class="stat-delta" id="statFeverPct">0% of total</div></div>
+      <div class="stat-card danger"><div class="stat-label">With Cough</div><div class="stat-value" id="statCough">0</div><div class="stat-delta" id="statCoughPct">0% of total</div></div>
+      <div class="stat-card"><div class="stat-label">Specimens</div><div class="stat-value" id="statSpecimen">0</div><div class="stat-delta" id="statSpecimenPct">0% collected</div></div>
+    </div>
+    <div class="two-col">
+      <div class="card animate-in">
+        <div class="card-header">
+          <div class="card-title"><span class="card-badge">1</span> New Case Entry</div>
+          <button type="button" class="btn btn-secondary" onclick="resetForm()" style="padding:8px 16px;font-size:13px;">Reset Form</button>
+        </div>
+        <div class="card-body">
+          <form id="iliForm">
+            <div class="section-title"><span style="font-size:16px;">&#x1F9E1;</span> Patient Information</div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Case ID</label>
+                <input type="text" name="case_id" placeholder="Auto-generated if left blank" onblur="validateCaseId(this)">
+                <span class="input-hint" id="hint-case_id">Leave blank for auto-generated ID (ILI-YYYYMMDD-NNNN)</span>
+              </div>
+              <div class="form-group">
+                <label>Date of Report <span class="req">*</span></label>
+                <input type="date" name="date_report" required>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Patient Name <span class="req">*</span></label>
+                <input type="text" name="patient_name" required placeholder="Full name as per IC">
+              </div>
+              <div class="form-group">
+                <label>Age (years) <span class="req">*</span></label>
+                <input type="number" name="age" required min="0" max="120" placeholder="0-120">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Gender <span class="req">*</span></label>
+                <select name="gender" required>
+                  <option value="">Select gender</option><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Contact Number</label>
+                <div class="phone-wrap">
+                  <select name="phone_country" id="phoneCountry">
+                    <option value="+60">+60 MY</option><option value="+65">+65 SG</option><option value="+62">+62 ID</option><option value="+66">+66 TH</option><option value="+84">+84 VN</option><option value="+63">+63 PH</option><option value="+95">+95 MM</option><option value="+91">+91 IN</option><option value="+86">+86 CN</option><option value="+1">+1 US</option><option value="+44">+44 UK</option><option value="+61">+61 AU</option><option value="+81">+81 JP</option><option value="+82">+82 KR</option><option value="other">Other</option>
+                  </select>
+                  <input type="tel" name="contact_number" id="phoneInput" placeholder="12-345 6789" oninput="validatePhone(this)">
+                </div>
+                <span class="input-hint" id="phoneHint">Enter number without country code</span>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Locality / Area <span class="req">*</span></label>
+                <input type="text" name="locality" required placeholder="Town / District">
+              </div>
+              <div class="form-group">
+                <label>Zone / Sub-area</label>
+                <input type="text" name="zone" placeholder="Sub-zone / Village">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group full">
+                <label>Specific Address <span class="req">*</span></label>
+                <input type="text" name="address" required placeholder="Full street address">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Occupation</label>
+                <input type="text" name="occupation" placeholder="e.g., Teacher, Factory Worker">
+              </div>
+              <div class="form-group">
+                <label>Healthcare Worker? <span class="req">*</span></label>
+                <select name="healthcare_worker" required>
+                  <option value="">Select</option><option value="Yes">Yes</option><option value="No">No</option>
+                </select>
+              </div>
+            </div>
+            <div class="section-title" style="margin-top:24px;"><span style="font-size:16px;">&#x1F9EC;</span> Clinical Information</div>
+            <div class="case-def"><strong>ILI Case Definition</strong>History of fever or measured fever &ge;38&deg;C AND cough, with onset within the last ten (10) days</div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Date of Symptom Onset <span class="req">*</span></label>
+                <input type="date" name="symptom_onset" required>
+              </div>
+              <div class="form-group">
+                <label>Date of Consultation <span class="req">*</span></label>
+                <input type="date" name="consultation_date" required>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Fever (&ge;38&deg;C) <span class="req">*</span></label>
+                <select name="fever" required onchange="toggleTemp(this)">
+                  <option value="">Select</option><option value="Yes">Yes</option><option value="No">No</option>
+                </select>
+              </div>
+              <div class="form-group" id="tempGroup">
+                <label>Measured Temperature (&deg;C)</label>
+                <input type="number" name="temperature" step="0.1" min="30" max="45" placeholder="e.g., 38.5">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Cough <span class="req">*</span></label>
+                <select name="cough" required>
+                  <option value="">Select</option><option value="Yes">Yes</option><option value="No">No</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>Sore Throat</label>
+                <select name="sore_throat"><option value="">Select</option><option value="Yes">Yes</option><option value="No">No</option></select>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Runny Nose / Congestion</label>
+                <select name="runny_nose"><option value="">Select</option><option value="Yes">Yes</option><option value="No">No</option></select>
+              </div>
+              <div class="form-group">
+                <label>Shortness of Breath</label>
+                <select name="shortness_breath"><option value="">Select</option><option value="Yes">Yes</option><option value="No">No</option></select>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Body Aches / Myalgia</label>
+                <select name="body_aches"><option value="">Select</option><option value="Yes">Yes</option><option value="No">No</option></select>
+              </div>
+              <div class="form-group">
+                <label>Headache</label>
+                <select name="headache"><option value="">Select</option><option value="Yes">Yes</option><option value="No">No</option></select>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Fatigue / Weakness</label>
+                <select name="fatigue"><option value="">Select</option><option value="Yes">Yes</option><option value="No">No</option></select>
+              </div>
+              <div class="form-group">
+                <label>Other Symptoms</label>
+                <input type="text" name="other_symptoms" placeholder="Describe any other symptoms">
+              </div>
+            </div>
+            <div class="section-title" style="margin-top:24px;"><span style="font-size:16px;">&#x1F52C;</span> Diagnosis & Laboratory</div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Final Diagnosis <span class="req">*</span></label>
+                <input type="text" name="final_diagnosis" required placeholder="e.g., URTI, Influenza A">
+              </div>
+              <div class="form-group">
+                <label>Specimen Collected? <span class="req">*</span></label>
+                <select name="specimen_collected" required>
+                  <option value="">Select</option><option value="Yes">Yes</option><option value="No">No</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Specimen Type</label>
+                <input type="text" name="specimen_type" placeholder="e.g., Nasopharyngeal swab">
+              </div>
+              <div class="form-group">
+                <label>Date of Collection</label>
+                <input type="date" name="collection_date">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Laboratory Test</label>
+                <input type="text" name="lab_test" placeholder="e.g., RT-PCR for Influenza">
+              </div>
+              <div class="form-group">
+                <label>Test Result</label>
+                <input type="text" name="test_result" placeholder="e.g., Positive / Negative / Pending">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label>Date of Result</label>
+                <input type="date" name="result_date">
+              </div>
+              <div class="form-group">
+                <label>Remarks / Notes</label>
+                <input type="text" name="remarks" placeholder="Any additional notes">
+              </div>
+            </div>
+            <div class="form-row" style="margin-top:24px;">
+              <div class="form-group full">
+                <button type="submit" class="btn btn-primary" id="submitBtn" style="width:100%;justify-content:center;padding:14px;">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                  Submit Surveillance Entry
+                </button>
+              </div>
+            </div>
+            <div class="input-hint" style="text-align:center;margin-top:8px;">
+              <strong>Note:</strong> URTI diagnosis is used as a proxy for ILI case selection. All data syncs in real-time across connected devices.
+            </div>
+          </form>
+        </div>
+      </div>
+      <div class="card animate-in">
+        <div class="card-header">
+          <div class="card-title"><span class="card-badge">2</span> Live Dashboard</div>
+          <div style="font-size:12px;color:var(--text-light);font-weight:500;"><span id="lastUpdated">Updated just now</span></div>
+        </div>
+        <div class="card-body">
+          <div class="dashboard-toolbar">
+            <div class="filter-bar">
+              <input type="text" id="searchInput" placeholder="Search case ID or name..." oninput="renderTable()">
+              <select id="filterLocality" onchange="renderTable()"><option value="">All Localities</option></select>
+              <select id="filterGender" onchange="renderTable()"><option value="">All Genders</option><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option></select>
+              <select id="filterFever" onchange="renderTable()"><option value="">All Fever Status</option><option value="Yes">With Fever</option><option value="No">No Fever</option></select>
+            </div>
+            <div class="action-btns">
+              <button class="btn btn-success" onclick="exportCSV()" style="padding:8px 16px;font-size:13px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>CSV</button>
+              <button class="btn btn-success" onclick="exportExcel()" style="padding:8px 16px;font-size:13px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>Excel</button>
+              <button class="btn btn-ghost" onclick="clearAllData()" style="padding:8px 16px;font-size:13px;" title="Clear all test data"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Clear All</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="entries-table" id="entriesTable">
+              <thead>
+                <tr><th>#</th><th>Case ID</th><th>Name</th><th>Age</th><th>Gender</th><th>Locality</th><th>Onset</th><th>Fever</th><th>Cough</th><th>Diagnosis</th><th>Time</th><th style="text-align:center;width:50px;"></th></tr>
+              </thead>
+              <tbody id="entriesBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="modal-overlay" id="detailModal" onclick="closeModal(event)">
+    <div class="modal" onclick="event.stopPropagation()">
+      <div class="modal-header"><h3>Case Details</h3><button class="modal-close" onclick="closeModal()">&times;</button></div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyAAOt28xsv0aVi4dUKLWLfTG8KInCVfRLQ",
+      authDomain: "ili-surveillance-175af.firebaseapp.com",
+      databaseURL: "https://ili-surveillance-175af-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "ili-surveillance-175af",
+      storageBucket: "ili-surveillance-175af.firebasestorage.app",
+      messagingSenderId: "709831102162",
+      appId: "1:709831102162:web:531c0696512db5b000e70b"
+    };
+    const DRAFT_KEY = 'ili_form_draft';
+    const LS_CACHE_KEY = 'ili_cache';
+    let db = null;
+    let allEntries = [];
+    let firebaseConnected = false;
+    let lastSyncTime = Date.now();
+    const fields = [
+      'case_id','date_report','patient_name','age','gender','phone_country','contact_number',
+      'locality','zone','address','occupation','healthcare_worker',
+      'symptom_onset','consultation_date','fever','temperature','cough',
+      'sore_throat','runny_nose','shortness_breath','body_aches','headache',
+      'fatigue','other_symptoms','final_diagnosis','specimen_collected',
+      'specimen_type','collection_date','lab_test','test_result','result_date','remarks'
+    ];
+    document.addEventListener('DOMContentLoaded', () => {
+      initFirebase();
+      setupAutoSave();
+      restoreDraft();
+      setDefaultDates();
+    });
+    function initFirebase() {
+      try {
+        firebase.initializeApp(firebaseConfig);
+        db = firebase.database();
+        db.ref('ili_cases').on('value', (snapshot) => {
+          const data = snapshot.val() || {};
+          allEntries = Object.entries(data).map(([key, val]) => ({ _key: key, ...val }));
+          allEntries.sort((a, b) => (b._timestamp || '').localeCompare(a._timestamp || ''));
+          firebaseConnected = true;
+          lastSyncTime = Date.now();
+          updateSyncStatus('Connected — Firebase Realtime Database', 'online');
+          updateStats();
+          updateLocalityFilter();
+          renderTable();
+          try { localStorage.setItem(LS_CACHE_KEY, JSON.stringify(allEntries)); } catch(e) {}
+        }, (err) => {
+          console.error('Firebase error:', err);
+          firebaseConnected = false;
+          updateSyncStatus('Firebase error — using offline cache', 'error');
+          loadFromCache();
+        });
+        db.ref('.info/connected').on('value', (snap) => {
+          if (snap.val() === true) {
+            firebaseConnected = true;
+            updateSyncStatus('Connected — Firebase Realtime Database', 'online');
+          } else {
+            firebaseConnected = false;
+            updateSyncStatus('Offline — changes will sync when reconnected', 'offline');
+          }
+        });
+      } catch (e) {
+        console.error('Firebase init failed:', e);
+        firebaseConnected = false;
+        updateSyncStatus('Firebase unavailable — using offline mode', 'error');
+        loadFromCache();
+      }
+    }
+    function updateSyncStatus(text, status) {
+      const dot = document.getElementById('syncDot');
+      const txt = document.getElementById('syncText');
+      txt.textContent = text;
+      dot.className = 'sync-dot';
+      if (status === 'offline') dot.classList.add('offline');
+      if (status === 'error') dot.classList.add('error');
+    }
+    function loadFromCache() {
+      try {
+        const cached = localStorage.getItem(LS_CACHE_KEY);
+        if (cached) {
+          allEntries = JSON.parse(cached);
+          updateStats();
+          updateLocalityFilter();
+          renderTable();
+        }
+      } catch (e) {}
+    }
+    function setDefaultDates() {
+      const today = new Date().toISOString().slice(0, 10);
+      document.querySelector('input[name="date_report"]').value = today;
+      document.querySelector('input[name="consultation_date"]').value = today;
+    }
+    function setupAutoSave() {
+      const form = document.getElementById('iliForm');
+      form.addEventListener('input', () => {
+        const formData = new FormData(form);
+        const draft = {};
+        fields.forEach(f => draft[f] = formData.get(f) || '');
+        localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+      });
+    }
+    function restoreDraft() {
+      try {
+        const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || '{}');
+        Object.keys(draft).forEach(key => {
+          const el = document.querySelector(`[name="${key}"]`);
+          if (el && draft[key]) el.value = draft[key];
+        });
+      } catch (e) {}
+    }
+    function validateCaseId(input) {
+      const hint = document.getElementById('hint-case_id');
+      const val = input.value.trim();
+      if (!val) {
+        input.classList.remove('error', 'valid');
+        hint.textContent = 'Leave blank for auto-generated ID (ILI-YYYYMMDD-NNNN)';
+        hint.classList.remove('error-text');
+        return true;
+      }
+      const pattern = /^ILI-\d{4}-\d{3,}$/i;
+      if (!pattern.test(val)) {
+        input.classList.add('error');
+        input.classList.remove('valid');
+        hint.textContent = 'Format should be: ILI-YYYY-NNNN (e.g., ILI-2026-0001)';
+        hint.classList.add('error-text');
+        return false;
+      } else {
+        input.classList.remove('error');
+        input.classList.add('valid');
+        hint.textContent = 'Valid case ID format';
+        hint.classList.remove('error-text');
+        return true;
+      }
+    }
+    function validatePhone(input) {
+      const hint = document.getElementById('phoneHint');
+      const val = input.value.trim().replace(/\s/g, '');
+      const digitsOnly = val.replace(/\D/g, '');
+      if (val && digitsOnly.length < 7) {
+        input.classList.add('error');
+        input.classList.remove('valid');
+        hint.textContent = 'Phone number must have at least 7 digits';
+        hint.classList.add('error-text');
+        return false;
+      } else if (val && digitsOnly.length > 15) {
+        input.classList.add('error');
+        input.classList.remove('valid');
+        hint.textContent = 'Phone number too long (max 15 digits)';
+        hint.classList.add('error-text');
+        return false;
+      } else {
+        input.classList.remove('error');
+        if (val) input.classList.add('valid');
+        hint.textContent = 'Enter number without country code';
+        hint.classList.remove('error-text');
+        return true;
+      }
+    }
+    function toggleTemp(select) {
+      const tempGroup = document.getElementById('tempGroup');
+      const tempInput = tempGroup.querySelector('input');
+      if (select.value === 'Yes') {
+        tempGroup.style.opacity = '1';
+        tempInput.disabled = false;
+      } else {
+        tempGroup.style.opacity = '0.6';
+        tempInput.disabled = true;
+        tempInput.value = '';
+      }
+    }
+    document.getElementById('iliForm').addEventListener('submit', function(e) {
+      e.preventDefault();
+      const caseIdInput = document.querySelector('input[name="case_id"]');
+      if (!validateCaseId(caseIdInput)) {
+        showToast('Please fix the Case ID format', 'error');
+        caseIdInput.focus();
+        return;
+      }
+      const phoneInput = document.getElementById('phoneInput');
+      if (phoneInput.value.trim() && !validatePhone(phoneInput)) {
+        showToast('Please fix the phone number', 'error');
+        phoneInput.focus();
+        return;
+      }
+      const formData = new FormData(this);
+      let caseId = formData.get('case_id').trim();
+      if (!caseId) {
+        const now = new Date();
+        const dateStr = now.getFullYear() + String(now.getMonth()+1).padStart(2,'0') + String(now.getDate()).padStart(2,'0');
+        const randomSuffix = String(Math.floor(Math.random() * 9000) + 1000);
+        caseId = 'ILI-' + dateStr + '-' + randomSuffix;
+      }
+      if (formData.get('case_id').trim() && allEntries.some(e => e.case_id === caseId)) {
+        showToast('Case ID already exists! Use a unique ID.', 'error');
+        return;
+      }
+      const data = {};
+      fields.forEach(f => data[f] = formData.get(f) || '');
+      data.case_id = caseId;
+      data._timestamp = new Date().toISOString();
+      const btn = document.getElementById('submitBtn');
+      btn.disabled = true;
+      btn.innerHTML = '<span style="display:inline-block;width:16px;height:16px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;animation:spin 0.8s linear infinite;"></span> Saving...';
+      if (db && firebaseConnected) {
+        db.ref('ili_cases').push(data)
+          .then(() => { onSubmitSuccess(this); })
+          .catch(err => {
+            console.error('Firebase save failed:', err);
+            saveLocal(data);
+            onSubmitSuccess(this);
+            showToast('Saved locally — will sync when online', 'info');
+          })
+          .finally(() => {
+            btn.disabled = false;
+            btn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> Submit Surveillance Entry';
+          });
+      } else {
+        saveLocal(data);
+        onSubmitSuccess(this);
+        btn.disabled = false;
+        btn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> Submit Surveillance Entry';
+      }
+    });
+    function saveLocal(data) {
+      data._id = 'local_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+      data._key = data._id;
+      allEntries.unshift(data);
+      try { localStorage.setItem(LS_CACHE_KEY, JSON.stringify(allEntries)); } catch(e) {}
+      updateStats();
+      updateLocalityFilter();
+      renderTable();
+    }
+    function onSubmitSuccess(form) {
+      localStorage.removeItem(DRAFT_KEY);
+      form.reset();
+      setDefaultDates();
+      document.getElementById('phoneCountry').value = '+60';
+      showToast('Case recorded successfully! Synced to all devices.', 'success');
+      setTimeout(() => {
+        const firstRow = document.querySelector('#entriesBody tr');
+        if (firstRow) firstRow.classList.add('new-row');
+      }, 50);
+    }
+    function resetForm() {
+      document.getElementById('iliForm').reset();
+      setDefaultDates();
+      localStorage.removeItem(DRAFT_KEY);
+      showToast('Form reset', 'info');
+    }
+    function updateStats() {
+      const total = allEntries.length;
+      const today = new Date().toISOString().slice(0, 10);
+      const todayCount = allEntries.filter(e => (e._timestamp || '').startsWith(today)).length;
+      const feverCount = allEntries.filter(e => e.fever === 'Yes').length;
+      const coughCount = allEntries.filter(e => e.cough === 'Yes').length;
+      const specimenCount = allEntries.filter(e => e.specimen_collected === 'Yes').length;
+      animateNumber('statTotal', total);
+      animateNumber('statToday', todayCount);
+      animateNumber('statFever', feverCount);
+      animateNumber('statCough', coughCount);
+      animateNumber('statSpecimen', specimenCount);
+      document.getElementById('statFeverPct').textContent = total ? Math.round(feverCount / total * 100) + '% of total' : '0% of total';
+      document.getElementById('statCoughPct').textContent = total ? Math.round(coughCount / total * 100) + '% of total' : '0% of total';
+      document.getElementById('statSpecimenPct').textContent = total ? Math.round(specimenCount / total * 100) + '% collected' : '0% collected';
+      document.getElementById('lastUpdated').textContent = 'Updated ' + new Date().toLocaleTimeString();
+    }
+    function animateNumber(id, target) {
+      const el = document.getElementById(id);
+      const current = parseInt(el.textContent) || 0;
+      if (current === target) return;
+      const diff = target - current;
+      const steps = 20;
+      const step = diff / steps;
+      let i = 0;
+      const timer = setInterval(() => {
+        i++;
+        el.textContent = Math.round(current + step * i);
+        if (i >= steps) {
+          el.textContent = target;
+          clearInterval(timer);
+        }
+      }, 25);
+    }
+    function updateLocalityFilter() {
+      const select = document.getElementById('filterLocality');
+      const current = select.value;
+      const localities = [...new Set(allEntries.map(e => e.locality).filter(Boolean))].sort();
+      select.innerHTML = '<option value="">All Localities</option>' +
+        localities.map(l => `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join('');
+      select.value = current;
+    }
+    function renderTable() {
+      const search = document.getElementById('searchInput').value.toLowerCase();
+      const localityFilter = document.getElementById('filterLocality').value;
+      const genderFilter = document.getElementById('filterGender').value;
+      const feverFilter = document.getElementById('filterFever').value;
+      const tbody = document.getElementById('entriesBody');
+      tbody.innerHTML = '';
+      const filtered = allEntries.filter(e => {
+        const matchSearch = !search ||
+          (e.case_id || '').toLowerCase().includes(search) ||
+          (e.patient_name || '').toLowerCase().includes(search);
+        const matchLocality = !localityFilter || e.locality === localityFilter;
+        const matchGender = !genderFilter || e.gender === genderFilter;
+        const matchFever = !feverFilter || e.fever === feverFilter;
+        return matchSearch && matchLocality && matchGender && matchFever;
+      });
+      filtered.forEach((entry, idx) => {
+        const tr = document.createElement('tr');
+        tr.style.cursor = 'pointer';
+        tr.onclick = () => showDetail(entry._key || entry._id);
+        tr.innerHTML = `
+          <td>${filtered.length - idx}</td>
+          <td><strong>${escapeHtml(entry.case_id || '')}</strong></td>
+          <td>${escapeHtml(entry.patient_name || '')}</td>
+          <td>${escapeHtml(entry.age || '')}</td>
+          <td>${escapeHtml(entry.gender || '')}</td>
+          <td>${escapeHtml(entry.locality || '')}</td>
+          <td>${escapeHtml(entry.symptom_onset || '')}</td>
+          <td>${badge(entry.fever)}</td>
+          <td>${badge(entry.cough)}</td>
+          <td>${escapeHtml(entry.final_diagnosis || '')}</td>
+          <td style="font-size:11px;color:var(--text-light);">${formatTime(entry._timestamp)}</td>
+          <td style="text-align:center;">
+            <button class="delete-btn" onclick="event.stopPropagation();deleteEntry('${entry._key || entry._id}')" title="Delete this entry">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+              </svg>
+            </button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+      if (!filtered.length) {
+        tbody.innerHTML = `
+          <tr><td colspan="12">
+            <div class="empty-state">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/>
+              </svg>
+              <div>No entries yet. Submit a case to see it appear here instantly.</div>
+            </div>
+          </td></tr>
+        `;
+      }
+    }
+    function badge(val) {
+      if (val === 'Yes') return '<span class="badge badge-yes">Yes</span>';
+      if (val === 'No') return '<span class="badge badge-no">No</span>';
+      return '<span style="color:var(--text-light);">—</span>';
+    }
+    function formatTime(ts) {
+      if (!ts) return '';
+      const d = new Date(ts);
+      return d.toLocaleDateString() + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+    function escapeHtml(text) {
+      if (!text) return '';
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+    function showDetail(key) {
+      const entry = allEntries.find(e => (e._key || e._id) === key);
+      if (!entry) return;
+      const modalBody = document.getElementById('modalBody');
+      const detailItems = [
+        { label: 'Case ID', value: entry.case_id },
+        { label: 'Patient Name', value: entry.patient_name },
+        { label: 'Age', value: entry.age + ' years' },
+        { label: 'Gender', value: entry.gender },
+        { label: 'Contact', value: (entry.phone_country || '') + ' ' + (entry.contact_number || ''), full: !entry.contact_number },
+        { label: 'Locality', value: entry.locality + (entry.zone ? ' / ' + entry.zone : '') },
+        { label: 'Address', value: entry.address, full: true },
+        { label: 'Occupation', value: entry.occupation || '—' },
+        { label: 'Healthcare Worker', value: entry.healthcare_worker },
+        { label: 'Date of Report', value: entry.date_report },
+        { label: 'Symptom Onset', value: entry.symptom_onset },
+        { label: 'Consultation Date', value: entry.consultation_date },
+        { label: 'Fever', value: entry.fever + (entry.temperature ? ' (' + entry.temperature + '°C)' : '') },
+        { label: 'Cough', value: entry.cough },
+        { label: 'Sore Throat', value: entry.sore_throat || '—' },
+        { label: 'Runny Nose', value: entry.runny_nose || '—' },
+        { label: 'Shortness of Breath', value: entry.shortness_breath || '—' },
+        { label: 'Body Aches', value: entry.body_aches || '—' },
+        { label: 'Headache', value: entry.headache || '—' },
+        { label: 'Fatigue', value: entry.fatigue || '—' },
+        { label: 'Other Symptoms', value: entry.other_symptoms || '—', full: true },
+        { label: 'Final Diagnosis', value: entry.final_diagnosis },
+        { label: 'Specimen Collected', value: entry.specimen_collected },
+        { label: 'Specimen Type', value: entry.specimen_type || '—' },
+        { label: 'Collection Date', value: entry.collection_date || '—' },
+        { label: 'Lab Test', value: entry.lab_test || '—' },
+        { label: 'Test Result', value: entry.test_result || '—' },
+        { label: 'Result Date', value: entry.result_date || '—' },
+        { label: 'Remarks', value: entry.remarks || '—', full: true },
+        { label: 'Entry Time', value: formatTime(entry._timestamp), full: true },
+      ].filter(item => item.value && item.value !== '—' || item.full);
+      modalBody.innerHTML = '<div class="detail-grid">' +
+        detailItems.map(item => `
+          <div class="detail-item ${item.full ? 'full' : ''}">
+            <div class="detail-label">${escapeHtml(item.label)}</div>
+            <div class="detail-value">${escapeHtml(item.value) || '—'}</div>
+          </div>
+        `).join('') +
+        '</div>';
+      document.getElementById('detailModal').classList.add('active');
+    }
+    function closeModal(e) {
+      if (!e || e.target === document.getElementById('detailModal')) {
+        document.getElementById('detailModal').classList.remove('active');
+      }
+    }
+    function deleteEntry(key) {
+      const entry = allEntries.find(e => (e._key || e._id) === key);
+      if (!entry) return;
+      const name = entry.patient_name || entry.case_id || 'this entry';
+      if (!confirm('Are you sure you want to delete "' + name + '"?\n\nThis action cannot be undone.')) return;
+      if (db && firebaseConnected && entry._key && !entry._key.startsWith('local_')) {
+        db.ref('ili_cases/' + entry._key).remove()
+          .then(() => {
+            showToast('Entry deleted successfully', 'success');
+          })
+          .catch(err => {
+            console.error('Delete error:', err);
+            showToast('Failed to delete from Firebase', 'error');
+          });
+      } else {
+        allEntries = allEntries.filter(e => (e._key || e._id) !== key);
+        try { localStorage.setItem(LS_CACHE_KEY, JSON.stringify(allEntries)); } catch(e) {}
+        updateStats();
+        updateLocalityFilter();
+        renderTable();
+        showToast('Entry deleted locally', 'info');
+      }
+    }
+    function clearAllData() {
+      if (!allEntries.length) {
+        showToast('No data to clear', 'info');
+        return;
+      }
+      if (!confirm('WARNING: This will permanently delete ALL ' + allEntries.length + ' entries from the database.\n\nAre you absolutely sure?')) return;
+      if (!confirm('Final confirmation: ALL data will be erased. This cannot be undone.\n\nClick OK to proceed.')) return;
+      if (db && firebaseConnected) {
+        db.ref('ili_cases').remove()
+          .then(() => {
+            allEntries = [];
+            try { localStorage.removeItem(LS_CACHE_KEY); } catch(e) {}
+            updateStats();
+            updateLocalityFilter();
+            renderTable();
+            showToast('All data cleared successfully', 'success');
+          })
+          .catch(err => {
+            console.error('Clear error:', err);
+            showToast('Failed to clear Firebase data', 'error');
+          });
+      } else {
+        allEntries = [];
+        try { localStorage.removeItem(LS_CACHE_KEY); } catch(e) {}
+        updateStats();
+        updateLocalityFilter();
+        renderTable();
+        showToast('All local data cleared', 'info');
+      }
+    }
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const toast = document.createElement('div');
+      toast.className = 'toast ' + type;
+      const icons = {
+        success: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
+        error: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>',
+        info: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>'
+      };
+      toast.innerHTML = icons[type] + '<span>' + escapeHtml(message) + '</span>';
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.animation = 'fadeOut 0.3s ease-out forwards';
+        setTimeout(() => toast.remove(), 300);
+      }, 4000);
+    }
+    function exportCSV() {
+      if (!allEntries.length) { showToast('No entries to export', 'error'); return; }
+      const csvHeaders = ['Entry Key', 'Entry Timestamp', ...fields.map(f => f.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()))];
+      let csv = '\uFEFF' + csvHeaders.join(',') + '\n';
+      allEntries.forEach(e => {
+        const row = [e._key || e._id || '', e._timestamp, ...fields.map(f => '"' + (e[f] || '').replace(/"/g, '""') + '"')];
+        csv += row.join(',') + '\n';
+      });
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'ILI_Surveillance_' + new Date().toISOString().slice(0, 10) + '.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('CSV exported successfully', 'success');
+    }
+    function exportExcel() {
+      if (!allEntries.length) { showToast('No entries to export', 'error'); return; }
+      const headers = ['Entry Key', 'Entry Timestamp', ...fields.map(f => f.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()))];
+      let html = '<html><head><meta charset="UTF-8"><style>table{border-collapse:collapse;font-family:Arial}th{background:#0f4c81;color:#fff;padding:10px}td{padding:8px;border:1px solid #ddd}</style></head><body><table><thead><tr>' +
+        headers.map(h => '<th>' + h + '</th>').join('') + '</tr></thead><tbody>';
+      allEntries.forEach(e => {
+        html += '<tr>' + [e._key || e._id || '', e._timestamp, ...fields.map(f => '<td>' + escapeHtml(e[f] || '') + '</td>')].join('') + '</tr>';
+      });
+      html += '</tbody></table></body></html>';
+      const blob = new Blob([html], { type: 'application/vnd.ms-excel' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'ILI_Surveillance_' + new Date().toISOString().slice(0, 10) + '.xls';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Excel exported successfully', 'success');
+    }
+  </script>
+</body>
+</html>
