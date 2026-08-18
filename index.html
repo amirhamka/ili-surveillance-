@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ILI Surveillance</title>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.2/firebase-database-compat.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}body{font-family:system-ui,sans-serif;background:#f0f4f8;color:#1e293b;line-height:1.5}
+header{background:linear-gradient(135deg,#0a3357,#0f4c81,#1a6bb8);color:#fff;padding:24px}
+h1{font-size:22px}p{font-size:13px;opacity:.85}.live{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.15);padding:6px 14px;border-radius:20px;font-size:12px;margin-top:8px}
+.dot{width:8px;height:8px;background:#00c9a7;border-radius:50%;animation:p 1.5s infinite}@keyframes p{0%{opacity:1}50%{opacity:.5}100%{opacity:1}}
+.container{max-width:1400px;margin:0 auto;padding:16px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:16px}
+.stat{background:#fff;border-radius:10px;padding:16px;box-shadow:0 2px 4px rgba(0,0,0,.05);border-left:3px solid #0f4c81}
+.stat.accent{border-color:#00c9a7}.stat.warn{border-color:#f4a261}.stat.danger{border-color:#e63946}
+.stat small{font-size:11px;color:#64748b;text-transform:uppercase}.stat big{font-size:28px;font-weight:800;color:#0f4c81;display:block}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:900px){.two{grid-template-columns:1fr}}
+.card{background:#fff;border-radius:10px;box-shadow:0 2px 4px rgba(0,0,0,.05);overflow:hidden}
+.card-h{padding:16px 20px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#0f4c81;font-size:15px;display:flex;align-items:center;gap:6px}
+.badge{background:#0f4c81;color:#fff;font-size:10px;padding:2px 8px;border-radius:10px}
+.card-b{padding:20px}
+.sec{font-size:13px;font-weight:700;color:#0f4c81;margin-bottom:12px;padding-bottom:6px;border-bottom:2px solid #0f4c81}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}@media(max-width:600px){.row{grid-template-columns:1fr}}
+.g{display:flex;flex-direction:column}label{font-size:12px;font-weight:600;margin-bottom:4px}
+.req{color:#e63946}input,select,textarea{padding:10px 12px;border:1px solid #d1d5db;border-radius:6px;font-size:13px;background:#fafbfc}
+input:focus,select:focus,textarea:focus{outline:none;border-color:#0f4c81}
+.full{grid-column:1/-1}textarea{min-height:60px;resize:vertical}
+.case{background:#e0f2fe;padding:12px;border-radius:6px;font-size:12px;color:#0a3357;border-left:3px solid #1a6bb8;margin-bottom:12px}
+.btn{background:linear-gradient(135deg,#0f4c81,#1a6bb8);color:#fff;border:none;padding:12px 24px;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;width:100%}
+.btn:hover{transform:translateY(-1px)}.btn:disabled{opacity:.6}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.toolbar input,.toolbar select{padding:8px 12px;border:1px solid #d1d5db;border-radius:6px;font-size:12px;min-width:120px}
+.ebtn{background:#059669;color:#fff;border:none;padding:8px 16px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer}
+.cbtn{background:transparent;color:#64748b;border:1px solid #d1d5db;padding:8px 16px;border-radius:6px;font-size:12px;cursor:pointer}
+.table{max-height:350px;overflow:auto;border-radius:6px;border:1px solid #e2e8f0}
+table{width:100%;border-collapse:collapse;font-size:12px}th{background:#0f4c81;color:#fff;padding:10px;text-align:left;font-size:11px;position:sticky;top:0}
+td{padding:8px 10px;border-bottom:1px solid #e2e8f0}tr:nth-child(even){background:#f8fafc}tr:hover{background:#e0f2fe;cursor:pointer}
+.yes{background:#fee2e2;color:#991b1b;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:600}
+.no{background:#e0f2fe;color:#0c4a6e;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:600}
+.empty{text-align:center;padding:30px;color:#64748b}
+.del{background:none;border:none;color:#94a3b8;cursor:pointer;padding:2px}.del:hover{color:#e63946}
+.toast{position:fixed;top:16px;right:16px;padding:12px 18px;border-radius:8px;font-size:13px;font-weight:600;box-shadow:0 4px 12px rgba(0,0,0,.1);animation:sl .3s;z-index:1000}
+.ts{background:#d1fae5;color:#065f46;border:1px solid #a7f3d0}.te{background:#fee2e2;color:#991b1b;border:1px solid #fecaca}
+@keyframes sl{from{transform:translateX(100%)}to{transform:translateX(0)}}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;justify-content:center;align-items:center;padding:16px;z-index:100}
+.modal.on{display:flex}.m{background:#fff;border-radius:10px;max-width:500px;width:100%;max-height:90vh;overflow:auto;padding:20px}
+.mh{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;font-weight:700;color:#0f4c81}
+.dg{display:grid;grid-template-columns:1fr 1fr;gap:10px}.di{padding:10px;background:#f0f4f8;border-radius:6px}
+.ds{font-size:10px;color:#64748b;text-transform:uppercase}.dv{font-size:13px;font-weight:600}
+</style>
+</head>
+<body>
+<div id="toasts"></div>
+<header><h1>ILI Case Surveillance</h1><p>Real-time case reporting & monitoring</p><div class="live"><span class="dot"></span> LIVE SYNC</div></header>
+<div class="container">
+<div class="stats">
+<div class="stat"><small>Total</small><big id="t1">0</big></div>
+<div class="stat accent"><small>Today</small><big id="t2">0</big></div>
+<div class="stat warn"><small>Fever</small><big id="t3">0</big></div>
+<div class="stat danger"><small>Cough</small><big id="t4">0</big></div>
+<div class="stat"><small>Specimens</small><big id="t5">0</big></div>
+</div>
+<div class="two">
+<div class="card">
+<div class="card-h"><span class="badge">1</span> New Case Entry</div>
+<div class="card-b">
+<form id="f">
+<div class="sec">Patient Information</div>
+<div class="row">
+<div class="g"><label>Case ID</label><input name="case_id" placeholder="Auto if blank"></div>
+<div class="g"><label>Date of Report <span class="req">*</span></label><input type="date" name="date_report" required></div>
+</div>
+<div class="row">
+<div class="g"><label>Patient Name <span class="req">*</span></label><input name="patient_name" required></div>
+<div class="g"><label>Age <span class="req">*</span></label><input type="number" name="age" min="0" max="120" required></div>
+</div>
+<div class="row">
+<div class="g"><label>Gender <span class="req">*</span></label><select name="gender" required><option value="">Select</option><option>Male</option><option>Female</option><option>Other</option></select></div>
+<div class="g"><label>Contact</label><div style="display:flex;gap:6px"><select name="pc" style="width:80px"><option value="+60">+60 MY</option><option value="+65">+65 SG</option><option value="+62">+62 ID</option><option value="+66">+66 TH</option><option value="+84">+84 VN</option><option value="+63">+63 PH</option><option value="+91">+91 IN</option><option value="+86">+86 CN</option><option value="+1">+1 US</option></select><input name="contact" placeholder="Number"></div></div>
+</div>
+<div class="row">
+<div class="g"><label>Locality <span class="req">*</span></label><input name="locality" required></div>
+<div class="g"><label>Zone</label><input name="zone"></div>
+</div>
+<div class="row"><div class="g full"><label>Address <span class="req">*</span></label><input name="address" required></div></div>
+<div class="row">
+<div class="g"><label>Occupation</label><input name="occupation"></div>
+<div class="g"><label>Healthcare Worker? <span class="req">*</span></label><select name="hcw" required><option value="">Select</option><option>Yes</option><option>No</option></select></div>
+</div>
+<div class="sec" style="margin-top:16px">Clinical Information</div>
+<div class="case"><strong>ILI Definition:</strong> Fever &ge;38&deg;C AND cough, onset within 10 days</div>
+<div class="row">
+<div class="g"><label>Symptom Onset <span class="req">*</span></label><input type="date" name="onset" required></div>
+<div class="g"><label>Consultation <span class="req">*</span></label><input type="date" name="consult" required></div>
+</div>
+<div class="row">
+<div class="g"><label>Fever <span class="req">*</span></label><select name="fever" required><option value="">Select</option><option>Yes</option><option>No</option></select></div>
+<div class="g"><label>Temperature (&deg;C)</label><input type="number" name="temp" step="0.1" min="30" max="45"></div>
+</div>
+<div class="row">
+<div class="g"><label>Cough <span class="req">*</span></label><select name="cough" required><option value="">Select</option><option>Yes</option><option>No</option></select></div>
+<div class="g"><label>Sore Throat</label><select name="throat"><option value="">Select</option><option>Yes</option><option>No</option></select></div>
+</div>
+<div class="row">
+<div class="g"><label>Runny Nose</label><select name="nose"><option value="">Select</option><option>Yes</option><option>No</option></select></div>
+<div class="g"><label>Shortness of Breath</label><select name="breath"><option value="">Select</option><option>Yes</option><option>No</option></select></div>
+</div>
+<div class="row">
+<div class="g"><label>Body Aches</label><select name="aches"><option value="">Select</option><option>Yes</option><option>No</option></select></div>
+<div class="g"><label>Headache</label><select name="head"><option value="">Select</option><option>Yes</option><option>No</option></select></div>
+</div>
+<div class="row">
+<div class="g"><label>Fatigue</label><select name="fatigue"><option value="">Select</option><option>Yes</option><option>No</option></select></div>
+<div class="g"><label>Other Symptoms</label><input name="other"></div>
+</div>
+<div class="sec" style="margin-top:16px">Diagnosis & Lab</div>
+<div class="row">
+<div class="g"><label>Diagnosis <span class="req">*</span></label><input name="diagnosis" required></div>
+<div class="g"><label>Specimen Collected? <span class="req">*</span></label><select name="specimen" required><option value="">Select</option><option>Yes</option><option>No</option></select></div>
+</div>
+<div class="row">
+<div class="g"><label>Specimen Type</label><input name="stype"></div>
+<div class="g"><label>Collection Date</label><input type="date" name="cdate"></div>
+</div>
+<div class="row">
+<div class="g"><label>Lab Test</label><input name="lab"></div>
+<div class="g"><label>Result</label><input name="result"></div>
+</div>
+<div class="row">
+<div class="g"><label>Result Date</label><input type="date" name="rdate"></div>
+<div class="g"><label>Remarks</label><input name="remarks"></div>
+</div>
+<button type="submit" class="btn" id="sb">Submit Surveillance Entry</button>
+</form>
+</div>
+</div>
+<div class="card">
+<div class="card-h"><span class="badge">2</span> Live Dashboard</div>
+<div class="card-b">
+<div class="toolbar">
+<input id="search" placeholder="Search..." oninput="r()">
+<select id="floc" onchange="r()"><option value="">All Localities</option></select>
+<select id="fgen" onchange="r()"><option value="">All Genders</option><option>Male</option><option>Female</option><option>Other</option></select>
+<select id="ffev" onchange="r()"><option value="">All Fever</option><option value="Yes">With Fever</option><option value="No">No Fever</option></select>
+<div style="flex:1"></div>
+<button class="ebtn" onclick="csv()">CSV</button>
+<button class="ebtn" onclick="xls()">Excel</button>
+<button class="cbtn" onclick="clearAll()">Clear All</button>
+</div>
+<div class="table">
+<table><thead><tr><th>#</th><th>Case ID</th><th>Name</th><th>Age</th><th>Gender</th><th>Locality</th><th>Onset</th><th>Fever</th><th>Cough</th><th>Diagnosis</th><th></th></tr></thead><tbody id="tb"></tbody></table>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="modal" id="md"><div class="m" onclick="event.stopPropagation()"><div class="mh"><span>Case Details</span><button onclick="md.classList.remove('on')" style="background:none;border:none;font-size:20px;cursor:pointer">&times;</button></div><div id="mc"></div></div></div>
+<script>
+const cfg={apiKey:"AIzaSyAAOt28xsv0aVi4dUKLWLfTG8KInCVfRLQ",authDomain:"ili-surveillance-175af.firebaseapp.com",databaseURL:"https://ili-surveillance-175af-default-rtdb.asia-southeast1.firebasedatabase.app",projectId:"ili-surveillance-175af",storageBucket:"ili-surveillance-175af.firebasestorage.app",messagingSenderId:"709831102162",appId:"1:709831102162:web:531c0696512db5b000e70b"};
+let db,all=[],ok=false;
+const F=['case_id','date_report','patient_name','age','gender','pc','contact','locality','zone','address','occupation','hcw','onset','consult','fever','temp','cough','throat','nose','breath','aches','head','fatigue','other','diagnosis','specimen','stype','cdate','lab','result','rdate','remarks'];
+function toast(m,t){const d=document.createElement('div');d.className='toast t'+t;d.textContent=m;document.getElementById('toasts').appendChild(d);setTimeout(()=>d.remove(),4000)}
+firebase.initializeApp(cfg);db=firebase.database();
+db.ref('ili_cases').on('value',s=>{const d=s.val()||{};all=Object.entries(d).map(([k,v])=>({_key:k,...v}));all.sort((a,b)=>(b._ts||'').localeCompare(a._ts||''));ok=true;u();r();loc()},e=>{ok=false;toast('Firebase error','e')});
+db.ref('.info/connected').on('value',s=>{ok=s.val()===true});
+function u(){const t=all.length,today=new Date().toISOString().slice(0,10);document.getElementById('t1').textContent=t;document.getElementById('t2').textContent=all.filter(e=>(e._ts||'').startsWith(today)).length;document.getElementById('t3').textContent=all.filter(e=>e.fever==='Yes').length;document.getElementById('t4').textContent=all.filter(e=>e.cough==='Yes').length;document.getElementById('t5').textContent=all.filter(e=>e.specimen==='Yes').length}
+function loc(){const s=document.getElementById('floc'),c=s.value;const L=[...new Set(all.map(e=>e.locality).filter(Boolean))].sort();s.innerHTML='<option value="">All Localities</option>'+L.map(l=>`<option>${l}</option>`).join('');s.value=c}
+function r(){const q=document.getElementById('search').value.toLowerCase(),lc=document.getElementById('floc').value,gn=document.getElementById('fgen').value,fv=document.getElementById('ffev').value;const b=document.getElementById('tb');b.innerHTML='';const f=all.filter(e=>{const m=!q||(e.case_id||'').toLowerCase().includes(q)||(e.patient_name||'').toLowerCase().includes(q);return m&&(!lc||e.locality===lc)&&(!gn||e.gender===gn)&&(!fv||e.fever===fv)});f.forEach((e,i)=>{const tr=document.createElement('tr');tr.onclick=()=>show(e._key);tr.innerHTML=`<td>${f.length-i}</td><td><b>${e.case_id||''}</b></td><td>${e.patient_name||''}</td><td>${e.age||''}</td><td>${e.gender||''}</td><td>${e.locality||''}</td><td>${e.onset||''}</td><td>${bg(e.fever)}</td><td>${bg(e.cough)}</td><td>${e.diagnosis||''}</td><td><button class="del" onclick="event.stopPropagation();del('${e._key}')">&#x1F5D1;</button></td>`;b.appendChild(tr)});if(!f.length)b.innerHTML='<tr><td colspan="11"><div class="empty">No entries yet</div></td></tr>'}
+function bg(v){if(v==='Yes')return'<span class="yes">Yes</span>';if(v==='No')return'<span class="no">No</span>';return'—'}
+function show(k){const e=all.find(x=>x._key===k);if(!e)return;let h='<div class="dg">';F.forEach(f=>{if(e[f])h+=`<div class="di"><div class="ds">${f}</div><div class="dv">${e[f]}</div></div>`});h+=`<div class="di" style="grid-column:1/-1"><div class="ds">Time</div><div class="dv">${new Date(e._ts).toLocaleString()}</div></div></div>`;document.getElementById('mc').innerHTML=h;document.getElementById('md').classList.add('on')}
+function del(k){if(!confirm('Delete this entry?'))return;db.ref('ili_cases/'+k).remove().then(()=>toast('Deleted','s')).catch(()=>toast('Error','e'))}
+function clearAll(){if(!all.length)return;if(!confirm('Delete ALL '+all.length+' entries?'))return;if(!confirm('FINAL: All data will be gone forever'))return;db.ref('ili_cases').remove().then(()=>toast('All cleared','s')).catch(()=>toast('Error','e'))}
+document.getElementById('f').addEventListener('submit',function(e){e.preventDefault();const fd=new FormData(this);let cid=fd.get('case_id').trim();if(!cid){const n=new Date();cid='ILI-'+n.getFullYear()+String(n.getMonth()+1).padStart(2,'0')+String(n.getDate()).padStart(2,'0')+'-'+String(Math.floor(Math.random()*9000)+1000)}const d={};F.forEach(f=>d[f]=fd.get(f)||'');d.case_id=cid;d._ts=new Date().toISOString();const b=document.getElementById('sb');b.disabled=true;b.textContent='Saving...';db.ref('ili_cases').push(d).then(()=>{this.reset();toast('Saved!','s');setDefaultDates()}).catch(()=>toast('Save failed','e')).finally(()=>{b.disabled=false;b.textContent='Submit Surveillance Entry'})});
+function setDefaultDates(){const t=new Date().toISOString().slice(0,10);document.querySelector('[name="date_report"]').value=t;document.querySelector('[name="consult"]').value=t}
+function csv(){if(!all.length)return;let h='CaseID,Name,Age,Gender,Locality,Onset,Fever,Cough,Diagnosis,Time\n';all.forEach(e=>{h+=`${e.case_id||''},${e.patient_name||''},${e.age||''},${e.gender||''},${e.locality||''},${e.onset||''},${e.fever||''},${e.cough||''},${e.diagnosis||''},${e._ts||''}\n`});const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([h],{type:'text/csv'}));a.download='ILI_'+new Date().toISOString().slice(0,10)+'.csv';a.click()}
+function xls(){if(!all.length)return;let h='<table><tr>'+['CaseID','Name','Age','Gender','Locality','Onset','Fever','Cough','Diagnosis'].map(x=>'<th>'+x+'</th>').join('')+'</tr>';all.forEach(e=>{h+='<tr>'+['case_id','patient_name','age','gender','locality','onset','fever','cough','diagnosis'].map(f=>'<td>'+(e[f]||'')+'</td>').join('')+'</tr>'});h+='</table>';const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([h],{type:'application/vnd.ms-excel'}));a.download='ILI_'+new Date().toISOString().slice(0,10)+'.xls';a.click()}
+setDefaultDates();
+</script>
+</body>
+</html>
